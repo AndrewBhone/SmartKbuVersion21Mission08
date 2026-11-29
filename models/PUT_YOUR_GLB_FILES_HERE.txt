@@ -1,0 +1,1 @@
+Drop .glb files here, then list them in MODELS inside index.html (see README.md).
