@@ -631,6 +631,32 @@ safe("hall",()=>{const hs=["pa","pb","pc","pd"],c=new THREE.Vector3();hs.forEach
    ;mesh(G,new THREE.BoxGeometry(w,h,d),std("#f2f1ee",.7),0,h/2,0);box(G,w*1.1,.4,d*1.1,std("#1d4f91",.5),0,h+.2,0);box(G,w*.4,h*.7,.2,std("#7fb0d0",.15,.4),w*.2,h*.4,d/2+.05);G.userData.id="hall";HIT.push(G);c.add(G.position)});
  reg("hall",{g:new THREE.Group(),c:c.multiplyScalar(.25),ly:9,w:30,d:30})});
 safe("canteenD",()=>{const r=RECS.dD;[1,-1].forEach(q=>{const sg=sign("CANTEEN",9,1.5,"#fff","#c2571a");sg.position.set(0,2.7,q*(r.d/2+.08));if(q<0)sg.rotation.y=Math.PI;r.g.add(sg)})});
+/* ---------- LOST & FOUND · ground-floor platform linking Dorm C and Dorm D (one storey only) ---------- */
+safe("lf",()=>{
+ const G=place("dC"),rC=RECS.dC,rD=RECS.dD;G.userData.id="lf";G.updateMatrixWorld(true);
+ const q=G.worldToLocal(rD.c.clone()),sg=q.z<0?-1:1,zN=sg*rC.d/2,zF=q.z-sg*rD.d/2,zM=(zN+zF)/2,gap=Math.abs(zF-zN),
+  cd=gap+.9,cw=12,cx=Math.max(-rC.w/2,q.x-rD.w/2)+cw/2+.6+50,H=3.4,
+  wall=std("#efece4",.8),wh=std("#f4f2eb",.65),blue=std("#1d4f91",.5),st=std("#c9c5ba",.9),dk=std("#16212e",.15,.5),gl=lobbyM();
+ const xmL=[wall,wh,blue,st,dk,gl];
+ /* raised platform (floor slab) that runs out in front of the office */
+ box(G,cw+3.2,.26,cd,st,cx+1.6,.13,zM);
+ /* office body */
+ box(G,cw,H,cd,wall,cx,.26+H/2,zM);
+ /* glass shop-front on the open (courtyard) side, with a door */
+ const fx=cx+cw/2+.07;
+ box(G,.14,1.5,cd*.82,gl,fx,1.95,zM);box(G,.16,.12,cd*.82,wh,fx,2.76,zM);box(G,.16,.12,cd*.82,wh,fx,1.2,zM);
+ for(let k=-3;k<=3;k++)box(G,.17,1.5,.07,wh,fx,1.95,zM+k*cd*.82/6);
+ /* smaller windows on the back (west) side */
+ box(G,.14,1.2,cd*.6,gl,cx-cw/2-.07,2,zM);
+ /* roof slab, extended 2.4 over the front platform as a covered walkway */
+ const rx0=cx-cw/2-.25,rx1=cx+cw/2+2.4;
+ box(G,rx1-rx0,.3,cd+.1,wh,(rx0+rx1)/2,.26+H+.15,zM);
+ box(G,rx1-rx0+.02,.16,cd+.12,wh,(rx0+rx1)/2,.26+H+.38,zM);
+ [-1,1].forEach(s=>box(G,.2,H,.2,wh,rx1-.25,.26+H/2,zM+s*(cd/2-.4)));
+ /* invisible pick box, then register it as a place */
+ const hb=new THREE.Mesh(new THREE.BoxGeometry(cw+3.2,5.6,cd),new THREE.MeshBasicMaterial({visible:false}));hb.position.set(cx+1.6,2.8,zM);G.add(hb);HIT.push(G);
+ const cW=G.localToWorld(new THREE.Vector3(cx+1.2,0,zM));
+ reg("lf",{g:G,w:cw+3.2,d:cd,h:H+1,fl:1,fh:H,xm:xmL,c:cW,ly:9})});
 /* ---------- FIELDS, GARDEN, POND, COURTS ---------- */
 const inv=new THREE.MeshBasicMaterial({visible:false});
 const hit=(id,w,h,d,x,y,z,rot)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),inv);m.position.set(x,y,z);m.rotation.y=rot||0;m.userData.id=id;scene.add(m);HIT.push(m);return m};
