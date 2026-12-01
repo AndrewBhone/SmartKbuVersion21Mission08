@@ -1,12 +1,21 @@
-# Earthquake monitoring implementation report
+# SMART KBU — Earthquake Monitoring Implementation
 
-Added an integrated live earthquake monitoring section, Supabase migration, ingestion Edge Function, scheduled sync SQL and setup documentation. Existing campus geometry and models were not changed.
+## Current implementation
 
-## Validation status
-- ZIP project structure inspected.
-- TMD official catalogue confirms DailySeismicEvent v1.00 and coverage description. Endpoint reference is `https://data.tmd.go.th/api/DailySeismicEvent/v1/`; a live response could not be retrieved during implementation, so TMD credentials/payload verification remains outstanding.
-- USGS official GeoJSON summary schema verified.
-- Browser JavaScript syntax and project tests must be run before deployment.
-- Supabase migration/function/schedule are deployment artifacts; they are not deployed by editing this ZIP.
+The Emergency Alert Center uses the official USGS Earthquake Catalog API as its only earthquake source.
 
-See `EARTHQUAKE-MONITORING-SETUP.md` for required deployment steps and test checklist.
+- Public USGS GeoJSON query, no API key required.
+- Last 30 days of reports within the configured KBU radius (default 1,000 km).
+- Browser refresh interval: 60 seconds.
+- Supabase Edge Function sync interval: five minutes when the supplied cron schedule is installed.
+- Event map, event selection/details, source link, magnitude, depth, time, and distance from KBU.
+- Stored events and direct live results are merged by the USGS event identifier.
+- No generated or sample earthquake records.
+
+## Operational limits
+
+This is a live earthquake-reporting display, not an early-warning or prediction system. USGS reports may be delayed, revised, or removed. Monitoring circles are distance ranges only and are not official hazard classifications. Automatic campus alerts remain disabled until an authorized KBU administrator establishes and approves thresholds.
+
+## Deployment
+
+See `EARTHQUAKE-MONITORING-SETUP.md` for the database upgrade, Edge Function deployment, schedule, and verification steps.

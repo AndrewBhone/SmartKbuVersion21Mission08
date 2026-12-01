@@ -3,7 +3,7 @@
 
 create table if not exists public.earthquake_events (
   event_key text primary key,
-  source_code text not null check (source_code in ('TMD','USGS')),
+  source_code text not null check (source_code = 'USGS'),
   source_event_id text not null,
   magnitude double precision,
   place text not null default 'Location not supplied by source',
@@ -23,7 +23,7 @@ create index if not exists earthquake_events_occurred_at_idx on public.earthquak
 create index if not exists earthquake_events_zone_distance_idx on public.earthquake_events (monitoring_zone, distance_km);
 
 create table if not exists public.earthquake_sources (
-  source_code text primary key check (source_code in ('TMD','USGS')),
+  source_code text primary key check (source_code = 'USGS'),
   connection_status text not null default 'unknown' check (connection_status in ('unknown','connected','error','not_configured')),
   last_attempt_at timestamptz,
   last_success_at timestamptz,

@@ -1487,6 +1487,83 @@ button{touch-action:manipulation}
 }
 </style>
 
+<style id="smartkbu-v19-color-and-zoom-fix">
+/* ==========================================================================
+   SMART KBU v19 · targeted fixes (nothing else changed)
+   A) Light-mode phones: no more white buttons / white text on light surfaces
+   B) Typing in a text box or search box no longer zooms the page in
+   ========================================================================== */
+
+/* ---- A · native controls follow the active theme (buttons, inputs, selects, scrollbars) ---- */
+:root{color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark}}
+:root[data-theme="dark"]{color-scheme:dark}
+
+/* Every dialog / card that is drawn on a dark glass surface uses native DARK controls,
+   so an unstyled button can never be white-on-white. */
+html body #safetyMapModal .safety-dialog,html body #safetyInfoPanel,html body #safetyMapToolbar{color-scheme:dark}
+@media(max-width:760px){html body #top,html body #card,html body #act,html body .sk-panel{color-scheme:dark}}
+
+/* Safety net with ZERO specificity: any control that has no colour of its own gets the panel's text colour,
+   any explicit colour elsewhere in the project still wins. */
+:where(.sp-panel,.sk-panel,#card,#act,#top,.sp-dest) :where(button,input,select,textarea){color:var(--ink)}
+:where(.sp-panel,.sk-panel,#card,#act,#top,.sp-dest) :where(input,textarea)::placeholder{color:var(--mut);opacity:1}
+
+/* Phones: login, role choice, student dashboard and admin screens use the same dark glass look as the
+   Smart Hub / info card, so text and buttons are always readable in light mode too. */
+@media(max-width:760px){
+  html body .sp-panel{
+    --g:rgba(10,20,42,.96);--g2:rgba(255,255,255,.08);--ink:#eaf4ff;--mut:#9fb4cc;--ln:rgba(120,200,255,.30);
+    --ac:#4fe0ff;--ac2:#ff8a3d;--bg:#0a1628;--sp-bg:rgba(8,16,32,.98);--sp-err:#ff8a7a;--sp-ok:#3ddc8a;
+    color-scheme:dark;color:var(--ink);
+    background:linear-gradient(155deg,rgba(14,30,60,.98),rgba(8,16,34,.98));
+  }
+  html body .sp-panel .sp-go,html body .sp-panel .sp-pill.sp-now,html body .sp-panel .sp-tab.on,html body .sp-panel .sp-mini{color:#021}
+  html body .sp-panel .sp-nav:hover:not(:disabled){color:#021}
+  html body .sp-panel .sp-in,html body .sp-panel input,html body .sp-panel select,html body .sp-panel textarea{
+    color:var(--ink);background-color:rgba(255,255,255,.08);border-color:var(--ln);color-scheme:dark}
+  html body .sp-panel select option{background:#101b2c;color:#f4f7ff}
+  /* destination strip + system dialogs opened from the map */
+  html body .sp-dest{--g:rgba(10,20,42,.94);--g2:rgba(255,255,255,.08);--ink:#eaf4ff;--mut:#9fb4cc;--ln:rgba(120,200,255,.30);--ac:#4fe0ff;--ac2:#ff8a3d;color-scheme:dark;color:var(--ink)}
+  html body .sp-dest .btn,html body .sp-dest button{color:var(--ink)}
+}
+
+/* ---- B · no auto-zoom when a field is focused ----
+   Mobile browsers zoom into any field whose text is smaller than 16px and then leave the page zoomed in.
+   Every text field now uses 16px on touch screens (visual size of the surrounding UI is unchanged). */
+@media (pointer:coarse),(max-width:900px){
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="file"]):not([type="color"]),
+  select,textarea,[contenteditable="true"]{font-size:16px!important}
+}
+input,select,textarea{touch-action:manipulation;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+</style>
+<script id="smartkbu-v19-zoom-guard">
+/* If a browser still zooms in while typing (older iOS / some Android skins), snap back to normal scale
+   as soon as the field loses focus. Pinch-zoom by the user is never disabled. */
+(function(){
+  "use strict";
+  var meta=document.querySelector('meta[name="viewport"]');
+  if(!meta)return;
+  var original=meta.getAttribute("content")||"width=device-width, initial-scale=1";
+  var fieldSel="input,select,textarea,[contenteditable='true']";
+  function isField(t){return t&&t.closest&&t.closest(fieldSel)}
+  function lockScale(){meta.setAttribute("content",original.replace(/,?\s*(maximum|minimum)-scale=[^,]*/g,"")+", maximum-scale=1")}
+  function restore(){meta.setAttribute("content",original)}
+  function resetZoom(){
+    var vv=window.visualViewport;
+    if(vv&&vv.scale<=1.01)return;           // already at normal scale
+    lockScale();                              // forces the browser back to scale 1
+    setTimeout(function(){restore();window.scrollTo(0,0)},350);
+  }
+  document.addEventListener("focusin",function(e){if(isField(e.target)){lockScale()}},true);       // stop auto-zoom while typing
+  document.addEventListener("focusout",function(e){
+    if(!isField(e.target))return;
+    setTimeout(function(){restore();resetZoom()},60);                                               // pinch-zoom works again afterwards
+  },true);
+})();
+</script>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="student/earthquake-monitor.js"></script>
 </body></html>
