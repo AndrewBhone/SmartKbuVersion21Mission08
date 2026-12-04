@@ -258,3 +258,11 @@ These checks validate the existing integration and the new floor-aware placement
 ## Mission 05 hotfix — UI and outdoor marker placement
 
 See `MISSION-05-HOTFIX-REPORT.md` for the latest fixes. For outdoor markers, an admin must select **Outdoor / Campus** in the Safety Map Building selector before pressing **＋ Add Marker**. Outdoor placement now raycasts the existing campus grass and ground meshes; indoor placement continues to use the selected building and floor.
+
+
+## v22 earthquake-monitoring maintenance
+
+See `V22-CHANGELOG.md` for the focused USGS fixes. Before deploying v22, apply
+`supabase/migrations/202612040001_usgs_radius_limit.sql` in Supabase SQL Editor,
+then redeploy the `earthquake-sync` Edge Function. Existing campus, student, and
+3D model files are retained.

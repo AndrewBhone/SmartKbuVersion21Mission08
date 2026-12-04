@@ -374,14 +374,14 @@
     if (!btn) return;
     var c = current();
     if (role() === "admin") {
-      btn.innerHTML = '<span aria-hidden="true">🛡️</span><span class="sp-bl">Admin</span>';
+      btn.innerHTML = '<span aria-hidden="true"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z\"/><path d=\"m9 12 2 2 4-4\"/></svg></span><span class="sp-bl">Admin</span>';
       btn.setAttribute("aria-label", "Open administrator console"); btn.classList.add("on");
     } else if (c) {
       btn.innerHTML = '<span class="sp-mini">' + esc(c.profile.initials) + '</span><span class="sp-bl">Portal</span>';
       btn.setAttribute("aria-label", "Open student portal for " + c.profile.name);
       btn.classList.add("on");
     } else {
-      btn.innerHTML = '<span aria-hidden="true">\ud83d\udc64</span><span class="sp-bl">Login</span>';
+      btn.innerHTML = '<span aria-hidden="true"><svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7\"/></svg></span><span class="sp-bl">Login</span>';
       btn.setAttribute("aria-label", "Student login");
       btn.classList.remove("on");
     }

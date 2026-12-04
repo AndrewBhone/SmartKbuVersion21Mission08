@@ -1,13 +1,13 @@
 // SMART KBU earthquake ingestion. Deploy as Supabase Edge Function: earthquake-sync.
 // Secrets required: SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, EARTHQUAKE_SYNC_SECRET. USGS is public and needs no API key.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { haversine, zoneFor } from "../_shared/earthquake-geo.mjs";
+import { haversine, zoneFor, searchRadiusFor } from "../_shared/earthquake-geo.mjs";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-earthquake-sync-secret", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const KBU = { lat: 13.8039483, lon: 100.7394066 };
 // Last 30 days within 1,000 km of KBU (the 24-hour feed used before only ever held one or two Thai events).
 function usgsUrl(s:any) {
   const since = new Date(Date.now() - 30*864e5).toISOString().slice(0,19);
-  const lat = Number(s?.kbu_latitude)||13.8039483, lon = Number(s?.kbu_longitude)||100.7394066, r = Math.min(Number(s?.extended_radius_km)||1000, 2000);
+  const lat = Number(s?.kbu_latitude)||13.8039483, lon = Number(s?.kbu_longitude)||100.7394066, r = searchRadiusFor(s);
   return `https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&orderby=time&limit=500&latitude=${lat}&longitude=${lon}&maxradiuskm=${r}&eventtype=earthquake&starttime=${since}`;
 }
 function json(body: unknown, status=200) { return new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type":"application/json" } }); }
@@ -39,26 +39,50 @@ Deno.serve(async (req)=>{
       await db.from("earthquake_sources").upsert({source_code:source,connection_status:"error",last_attempt_at:attempted,last_error:err,updated_at:attempted});
       sourceReports.push({source,status:"error",error:err}); continue;
     }
-    const feed=result.value; let added=0;
+    const feed=result.value;
+    const prepared:any[]=[];
     for(const e of feed.events){
       if(e.latitude < -90||e.latitude>90||e.longitude < -180||e.longitude>180)continue;
       const distance=haversine(Number(settings.kbu_latitude)||KBU.lat,Number(settings.kbu_longitude)||KBU.lon,e.latitude,e.longitude);
       const zone=zoneFor(distance,settings); const eventKey=`${e.source_code.toLowerCase()}_${keyPart(e.source_event_id)}`;
-      const row={event_key:eventKey,...e,distance_km:Number(distance.toFixed(2)),monitoring_zone:zone,last_seen_at:attempted};
-      const {data:ins,error:insErr}=await db.from("earthquake_events").upsert(row,{onConflict:"event_key",ignoreDuplicates:true}).select("event_key").maybeSingle();
-      if(insErr){console.error("earthquake event insert",insErr);continue;}
-      if(ins){added++; inserted++; if(zone!=="outside"&&settings.auto_alert_enabled){
-        const min=zone==="local"?settings.local_min_magnitude:zone==="regional"?settings.regional_min_magnitude:settings.extended_min_magnitude;
-        if(min!==null&&min!==undefined&&e.magnitude!==null&&Number(e.magnitude)>=Number(min)){
-          const message=`${e.place} · M${e.magnitude} · ${distance.toFixed(1)} km from KBU. Monitoring zone: ${zone}. This is an earthquake report, not an evacuation instruction.`;
-          const {error:ne}=await db.from("earthquake_notifications").insert({event_key:eventKey,notification_type:"nearby_earthquake",zone,title:`Earthquake report · ${zone} zone`,message}).select().maybeSingle();
-          if(!ne)notifications++;
-          await db.from("earthquake_alerts").insert({event_key:eventKey,zone,magnitude:e.magnitude,distance_km:Number(distance.toFixed(2)),message}).select().maybeSingle();
-        }
-      }} else { updated++; await db.from("earthquake_events").update({last_seen_at:attempted,distance_km:Number(distance.toFixed(2)),monitoring_zone:zone}).eq("event_key",eventKey); }
+      prepared.push({event_key:eventKey,...e,distance_km:Number(distance.toFixed(2)),monitoring_zone:zone,last_seen_at:attempted});
     }
+
+    // Read existing IDs once, then UPSERT the complete current USGS payload.
+    // USGS may revise magnitude, location, depth, time, or event details after
+    // first publication; updating only last_seen_at leaves stale reports behind.
+    const keys=prepared.map(e=>e.event_key);
+    const existingKeys=new Set<string>();
+    for(let offset=0;offset<keys.length;offset+=200){
+      const batch=keys.slice(offset,offset+200);
+      if(!batch.length)continue;
+      const {data:known,error:knownErr}=await db.from("earthquake_events").select("event_key").in("event_key",batch);
+      if(knownErr)throw new Error(`Could not check existing USGS events: ${knownErr.message}`);
+      (known||[]).forEach((row:any)=>existingKeys.add(row.event_key));
+    }
+
+    for(let offset=0;offset<prepared.length;offset+=100){
+      const batch=prepared.slice(offset,offset+100);
+      const {error:upsertErr}=await db.from("earthquake_events").upsert(batch,{onConflict:"event_key"});
+      if(upsertErr)throw new Error(`Could not save USGS events: ${upsertErr.message}`);
+    }
+
+    for(const e of prepared){
+      const isNew=!existingKeys.has(e.event_key);
+      if(isNew){inserted++;}else{updated++;}
+      if(isNew&&e.monitoring_zone!=="outside"&&settings.auto_alert_enabled){
+        const min=e.monitoring_zone==="local"?settings.local_min_magnitude:e.monitoring_zone==="regional"?settings.regional_min_magnitude:settings.extended_min_magnitude;
+        if(min!==null&&min!==undefined&&e.magnitude!==null&&Number(e.magnitude)>=Number(min)){
+          const message=`${e.place} · M${e.magnitude} · ${Number(e.distance_km).toFixed(1)} km from KBU. Monitoring zone: ${e.monitoring_zone}. This is an earthquake report, not an evacuation instruction.`;
+          const {error:ne}=await db.from("earthquake_notifications").insert({event_key:e.event_key,notification_type:"nearby_earthquake",zone:e.monitoring_zone,title:`Earthquake report · ${e.monitoring_zone} zone`,message}).select().maybeSingle();
+          if(!ne)notifications++;
+          await db.from("earthquake_alerts").upsert({event_key:e.event_key,zone:e.monitoring_zone,magnitude:e.magnitude,distance_km:e.distance_km,message},{onConflict:"event_key",ignoreDuplicates:true});
+        }
+      }
+    }
+    const added=prepared.filter(e=>!existingKeys.has(e.event_key)).length;
     await db.from("earthquake_sources").upsert({source_code:source,connection_status:feed.status,last_attempt_at:attempted,last_success_at:attempted,last_error:null,events_received:feed.received??feed.events.length,updated_at:attempted});
-    sourceReports.push({source,status:feed.status,received:feed.events.length,newEvents:added});
+    sourceReports.push({source,status:feed.status,received:feed.events.length,newEvents:added,updated:prepared.length-added});
   }
   return json({ok:true,checkedAt:new Date().toISOString(),sources:sourceReports,inserted,updated,notifications});
 });

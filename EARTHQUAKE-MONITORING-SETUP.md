@@ -32,6 +32,12 @@ For a brand-new database, run the original migration first:
 
 That original migration has also been updated to allow USGS only. Do not run both migrations on a brand-new database unless the first one created the tables; the second is an upgrade migration for an existing schema.
 
+## v22 radius consistency migration
+
+For an existing deployment, run `supabase/migrations/202612040001_usgs_radius_limit.sql` in Supabase SQL Editor before deploying the updated function. It only caps the configured extended radius at 2,000 km and adds a validation constraint; it does not delete earthquake history.
+
+The browser and Edge Function now use the same 2,000 km maximum. Zone labels show the configured boundaries instead of fixed 100/300/1,000 km text.
+
 ## 2. Deploy the USGS-only Edge Function
 
 From the project folder:

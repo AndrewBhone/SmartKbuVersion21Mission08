@@ -11,3 +11,9 @@ export function zoneFor(distanceKm, settings) {
   if (distanceKm <= Number(settings.extended_radius_km)) return "extended";
   return "outside";
 }
+
+// USGS FDSN maxradiuskm search range used by both browser and Edge Function.
+export function searchRadiusFor(settings) {
+  const configured = Number(settings?.extended_radius_km);
+  return Math.min(Number.isFinite(configured) && configured > 0 ? configured : 1000, 2000);
+}
