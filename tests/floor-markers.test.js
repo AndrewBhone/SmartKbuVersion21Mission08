@@ -12,7 +12,7 @@ const checks = [
   ['Indoor placement validates the selected floor height', /local\.y=base\+\.35/.test(html)],
   ['Indoor markers store world X, Y and Z', /x:point\.x,[\s\S]*?y:point\.y,[\s\S]*?z:point\.z/.test(html)],
   ['Indoor markers store building ID and floor', /building_id:id,[\s\S]*?floor:floor/.test(html)],
-  ['Supabase reads floor-aware marker columns', /const columns="id,type,title,details,x,y,z,building_id,floor/.test(html) && /select\(columns\)/.test(html)],
+  ['Supabase reads floor-aware marker columns', /(?:const|let) columns=.*?safetyBaseCols/.test(html) && /safetyBaseCols=\"id,type,title,details,x,y,z,building_id,floor/.test(html) && /select\(columns\)/.test(html)],
   ['Supabase inserts and updates markers', /\.insert\(\{id:/.test(html) && /\.update\(\{type,title,details\}/.test(html)],
   ['Admin and students both see every saved marker regardless of selected building or floor', /function safetyApplyFilter\(\)[\s\S]*?safetyMarkers\.forEach\(m=>\{m\.object\.visible=true\}\)/.test(html)],
   ['Single-floor buildings show their only floor without a redundant selector', /const count=r\?Math\.max\(1,Math\.floor\(r\.fl\|\|1\)\+1\):1/.test(html) && /\.filter\(f=>f!==2\)/.test(html)],

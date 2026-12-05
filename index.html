@@ -892,14 +892,14 @@ let safetyPlacement=false,safetyPendingPoint=null,safetyData=[],safetyRoleAdmin=
 const safetyAdmin=()=>safetyRoleAdmin;
 function safetyEsc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function safetyLoad(){return safetyData.slice()}
-function safetyFromRow(r){return {id:r.id,type:r.type,title:r.title,details:r.details,x:Number(r.x),y:Number(r.y==null?.25:r.y),z:Number(r.z),building_id:r.building_id||null,floor:r.floor==null?null:Number(r.floor),createdAt:r.created_at,createdBy:r.created_by}}
+function safetyFromRow(r){return {id:r.id,type:r.type,title:r.title,details:r.details,x:Number(r.x),y:Number(r.y==null?.25:r.y),z:Number(r.z),building_id:r.building_id||null,floor:r.floor==null?null:Number(r.floor),createdAt:r.created_at,createdBy:r.created_by,image_url:r.image_url||null,image_path:r.image_path||null,contact_type:r.contact_type||null,contact_url:r.contact_url||null,color:/^#[0-9a-f]{6}$/i.test(r.color||"")?r.color:null}}
 async function safetyFetch(){const client=window.SMARTKBUSupa;if(!client){safetyLoadMessage="Supabase did not load. Check your connection.";if(safetyStatus)safetyStatus.textContent=safetyLoadMessage;return}
  // Load every saved marker in pages. The previous fixed-size query could hide saved records.
- const columns="id,type,title,details,x,y,z,building_id,floor,created_at,created_by";
+ let columns=safetyColsLegacy?safetyBaseCols:safetyBaseCols+",image_url,image_path,contact_type,contact_url,color";
  const pageSize=500;let offset=0,allRows=[];
  while(true){
   const {data,error}=await client.from("safety_markers").select(columns).order("created_at",{ascending:false}).range(offset,offset+pageSize-1);
-  if(error){console.error("Safety marker load failed:",error);safetyLoadMessage="Could not load markers. Check the Mission 05 SQL migration and Supabase permissions.";if(safetyStatus)safetyStatus.textContent=safetyLoadMessage;return}
+  if(error&&columns!==safetyBaseCols&&(error.code==="42703"||/column/i.test(error.message||""))){safetyColsLegacy=true;columns=safetyBaseCols;offset=0;allRows=[];continue}if(error){console.error("Safety marker load failed:",error);safetyLoadMessage="Could not load markers. Check the Mission 05 SQL migration and Supabase permissions.";if(safetyStatus)safetyStatus.textContent=safetyLoadMessage;return}
   const rows=data||[];allRows=allRows.concat(rows);if(rows.length<pageSize)break;offset+=pageSize;
  }
  safetyLoadMessage="";safetyData=allRows.map(safetyFromRow).filter(x=>x&&typeof x.id==="string"&&safetyTypes[x.type]&&Number.isFinite(x.x)&&Number.isFinite(x.y)&&Number.isFinite(x.z));safetyRenderAll();if(safetyStatus)safetyStatus.textContent=safetyAdmin()?"Admin: all saved markers are visible · choose a building and floor to add a marker":"Live shared safety map · all saved markers are visible";
@@ -932,7 +932,7 @@ function safetyApplyFilter(){
  safetyMarkers.forEach(m=>{m.object.visible=true});
 }
 function safetyMakePin(data){
- const type=safetyTypes[data.type],group=new THREE.Group();group.position.set(data.x,Number.isFinite(data.y)?data.y:.25,data.z);group.userData.safetyId=data.id;
+ const type=Object.assign({},safetyTypes[data.type],{color:safetyPinColor(data)}),group=new THREE.Group();group.position.set(data.x,Number.isFinite(data.y)?data.y:.25,data.z);group.userData.safetyId=data.id;
  // Keep v16's compact, colour-coded pin silhouette; indoor pins are slightly smaller.
  const c=document.createElement("canvas");c.width=128;c.height=160;const cx=c.getContext("2d");cx.clearRect(0,0,128,160);cx.save();cx.shadowColor="rgba(0,0,0,.28)";cx.shadowBlur=9;cx.shadowOffsetY=4;
  cx.fillStyle=type.color;cx.beginPath();cx.moveTo(64,153);cx.bezierCurveTo(53,136,13,91,13,59);cx.bezierCurveTo(13,27,36,5,64,5);cx.bezierCurveTo(92,5,115,27,115,59);cx.bezierCurveTo(115,91,75,136,64,153);cx.closePath();cx.fill();cx.restore();
@@ -1047,14 +1047,118 @@ function safetyRenderToolbar(){
  }
 }
 function safetyRoleChanged(){const client=window.SMARTKBUSupa;if(!client){safetyRoleAdmin=false;safetyRenderToolbar();return}client.auth.getSession().then(({data})=>{const u=data&&data.session&&data.session.user;safetyRoleAdmin=!!(u&&u.app_metadata&&u.app_metadata.role==="admin");if(!safetyRoleAdmin)safetyPlacement=false;safetyRenderToolbar()}).catch(()=>{safetyRoleAdmin=false;safetyRenderToolbar()})}
-function safetyModal(){let m=document.getElementById("safetyMapModal");if(m)return m;m=document.createElement("div");m.id="safetyMapModal";m.innerHTML='<div class="safety-dialog"><button class="safety-close" type="button" id="safetyCancel" aria-label="Close">×</button><div class="safety-kicker">SMART KBU · MAP ANNOTATION</div><h3 id="safetyFormHeading">Add safety marker</h3><p class="safety-help" id="safetyFormContext">This marker will be shared live with students on other devices.</p><form id="safetyMarkerForm"><label>Marker type<select name="type"><option value="safe">✓ Safe place</option><option value="danger">! Danger area</option><option value="assembly">A Assembly point</option><option value="info">i Information</option></select></label><label>Place name<input name="title" maxlength="70" required placeholder="e.g. Main Building, Room 201"></label><label>Information for students<textarea name="details" rows="3" maxlength="400" required placeholder="Add verified information and instructions..."></textarea></label><div class="safety-form-actions"><button type="button" class="safety-secondary" id="safetyCancel2">Cancel</button><button type="submit" class="safety-primary">Save marker</button></div></form></div>';document.body.appendChild(m);
- const close=()=>{m.classList.remove("open");safetyPendingPoint=null;safetyEditingId=null};m.querySelectorAll("#safetyCancel,#safetyCancel2").forEach(b=>b.onclick=close);m.addEventListener("click",e=>{if(e.target===m)close()});m.querySelector("form").onsubmit=async e=>{e.preventDefault();if(!safetyAdmin()||(!safetyPendingPoint&&!safetyEditingId))return;const form=e.currentTarget,submit=form.querySelector('[type="submit"]'),fd=new FormData(form),type=String(fd.get("type")),title=String(fd.get("title")||"").trim(),details=String(fd.get("details")||"").trim();if(!safetyTypes[type]||!title||!details)return;submit.disabled=true;submit.textContent="Saving…";const client=window.SMARTKBUSupa;let result;
- if(safetyEditingId){result=await client.from("safety_markers").update({type,title,details}).eq("id",safetyEditingId)}else{const pt=safetyPendingPoint;const {data:{session}}=await client.auth.getSession();result=await client.from("safety_markers").insert({id:"sm-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),type,title,details,x:pt.x,y:pt.y,z:pt.z,building_id:pt.building_id,floor:pt.floor,created_by:session&&session.user?session.user.id:null})}
- submit.disabled=false;submit.textContent="Save marker";if(result.error){console.error(result.error);safetyStatus.textContent=result.error.code==="42501"?"Permission denied: this account is not an authorized admin.":"Could not save marker. Check Supabase migration and permissions.";return}close();await safetyFetch();if(safetyStatus)safetyStatus.textContent="Marker saved and shared with students."};return m}
-function safetyOpenForm(editData){safetyCloseCompetingPanels("modal");const m=safetyModal(),form=m.querySelector("form");safetyEditingId=editData?editData.id:null;if(editData){safetyPendingPoint=null;form.elements.type.value=editData.type;form.elements.title.value=editData.title;form.elements.details.value=editData.details;m.querySelector("#safetyFormHeading").textContent="Edit safety marker";m.querySelector("#safetyFormContext").textContent=editData.building_id?(safetyBuildingName(editData.building_id)+" · "+safetyFloorName(editData.floor)+" · saved 3D position will be preserved") :"Outdoor / Campus · saved 3D position will be preserved"}else{form.reset();m.querySelector("#safetyFormHeading").textContent="Add safety marker";m.querySelector("#safetyFormContext").textContent=safetyPendingPoint&&safetyPendingPoint.building_id?safetyBuildingName(safetyPendingPoint.building_id)+" · "+safetyFloorName(safetyPendingPoint.floor)+" · 3D position confirmed on the selected building":"Outdoor / Campus · 3D ground position"}m.classList.add("open");form.elements.title.focus()}
+/* SMART KBU · Point media (v31): optional photo + chat link (LINE / Messenger / Telegram) for map points. Additive only. */
+const SAFETY_IMG_BUCKET="marker-images",SAFETY_IMG_MAX=1280,safetyBaseCols="id,type,title,details,x,y,z,building_id,floor,created_at,created_by";let safetyColsLegacy=false;
+let safetyMedia={blob:null,preview:null,removed:false};
+const safetyContactTypes={
+ line:{label:"LINE",hosts:["line.me","lin.ee"],ph:"https://line.me/ti/p/… or @shopname",hint:"Paste your LINE link (line.me or lin.ee) or type your LINE ID, e.g. @coffeeshop.",id:/^[A-Za-z0-9._-]{2,40}$/,
+  icon:'<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="#fff" d="M12 2.6C6.5 2.6 2 6.2 2 10.7c0 4 3.5 7.3 8.3 7.9.3.1.8.2.9.5.1.3.1.7 0 1l-.1.8c0 .2-.2.9.8.5s5.4-3.2 7.4-5.5c1.4-1.5 2.7-3.3 2.7-5.2 0-4.5-4.5-8.1-10-8.1z"/><text x="12" y="12.6" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="5.6" fill="#06c755">LINE</text></svg>'},
+ messenger:{label:"Messenger",hosts:["m.me","messenger.com","facebook.com","fb.me","fb.com"],ph:"https://m.me/yourpage or page username",hint:"Paste your Messenger link (m.me or Facebook page) or type the page username.",id:/^[A-Za-z0-9.]{5,50}$/,
+  icon:'<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="#fff" d="M12 2C6.5 2 2 6.2 2 11.4c0 2.9 1.4 5.5 3.6 7.2V22l3.3-1.8c.9.3 2 .4 3.1.4 5.5 0 10-4.2 10-9.4S17.5 2 12 2z"/><path fill="#0a7cff" d="M5.9 14.3l3.5-5.5 2.9 2.8 3.1-2.8-3.5 5.5-2.9-2.8z"/></svg>'},
+ telegram:{label:"Telegram",hosts:["t.me","telegram.me","telegram.dog"],ph:"https://t.me/username or @username",hint:"Paste your Telegram link (t.me) or type your username, e.g. @coffeeshop.",id:/^[A-Za-z0-9_]{5,32}$/,
+  icon:'<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="#fff" d="M21.8 3.3 2.7 10.7c-1.3.5-1.3 1.3-.2 1.6l4.9 1.5 1.9 5.8c.2.6.1.9.8.9.5 0 .8-.2 1.1-.5l2.3-2.2 4.8 3.5c.9.5 1.5.2 1.7-.8L23 4.8c.3-1.3-.5-1.9-1.2-1.5z"/><path fill="#229ed9" d="m8.6 13.4 9.2-5.7-7.1 6.9-.3 3.4z"/></svg>'}
+};
+function safetyHostOk(host,list){host=String(host||"").toLowerCase();return list.some(d=>host===d||host.endsWith("."+d))}
+function safetyDetectContact(raw){raw=String(raw||"").trim();if(!raw||!/[\/.]/.test(raw))return "";try{const u=new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw)?raw:"https://"+raw);for(const k of Object.keys(safetyContactTypes)){if(safetyHostOk(u.hostname,safetyContactTypes[k].hosts))return k}}catch(_){}return ""}
+/* Returns {type,url} for a safe https chat link, or {error}. Only the chosen app's own domains are accepted. */
+function safetyNormalizeContact(type,raw){
+ raw=String(raw||"").trim();
+ if(!type&&raw)type=safetyDetectContact(raw);
+ const T=safetyContactTypes[type];
+ if(!T)return {error:raw?"Choose LINE, Messenger or Telegram for this link.":"Choose an app and enter its link, or choose “No chat link”."};
+ if(!raw)return {error:"Enter the "+T.label+" link or ID, or choose “No chat link”."};
+ if(raw.length>300)return {error:"That link is too long."};
+ if(!/^[a-z][a-z0-9+.-]*:/i.test(raw)&&raw.indexOf("/")<0){
+  const id=raw.replace(/^@/,"");
+  if(!T.id.test(id))return {error:"That does not look like a valid "+T.label+" ID or link."};
+  if(type==="line")return {type,url:"https://line.me/R/ti/p/"+(raw.charAt(0)==="@"?"%40":"~")+encodeURIComponent(id)};
+  if(type==="messenger")return {type,url:"https://m.me/"+encodeURIComponent(id)};
+  return {type,url:"https://t.me/"+encodeURIComponent(id)};
+ }
+ let u;try{u=new URL(/^[a-z][a-z0-9+.-]*:/i.test(raw)?raw:"https://"+raw)}catch(_){return {error:"That link is not valid."}}
+ if(u.protocol!=="https:"&&u.protocol!=="http:")return {error:"Only web links (https) are allowed."};
+ if(u.username||u.password)return {error:"That link is not valid."};
+ if(!safetyHostOk(u.hostname,T.hosts))return {error:"This is not a "+T.label+" link. Use a link from "+T.hosts[0]+"."};
+ if(!u.pathname||u.pathname==="/")return {error:"Add your account to the link, e.g. "+T.hosts[0]+"/yourname."};
+ u.protocol="https:";return {type,url:u.href};
+}
+function safetySafeImageUrl(u){return typeof u==="string"&&/^https:\/\//i.test(u)&&u.length<1000?u:""}
+function safetyProcessImage(file){return new Promise((res,rej)=>{
+ if(!file||file.size>30*1024*1024){rej(new Error("size"));return}
+ const url=URL.createObjectURL(file),img=new Image();
+ img.onload=()=>{try{let w=img.naturalWidth,h=img.naturalHeight;if(!w||!h)throw new Error("decode");const s=Math.min(1,SAFETY_IMG_MAX/Math.max(w,h));w=Math.max(1,Math.round(w*s));h=Math.max(1,Math.round(h*s));const c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,w,h);x.drawImage(img,0,0,w,h);c.toBlob(b=>{URL.revokeObjectURL(url);b?res(b):rej(new Error("encode"))},"image/jpeg",.82)}catch(e){URL.revokeObjectURL(url);rej(e)}};
+ img.onerror=()=>{URL.revokeObjectURL(url);rej(new Error("decode"))};img.src=url})}
+
+function safetyPinColor(d){return d&&/^#[0-9a-f]{6}$/i.test(d.color||"")?d.color:(safetyTypes[d&&d.type]?safetyTypes[d.type].color:"#e5a12b")}
+function safetyColorSet(v){const f=document.getElementById("safetyMarkerForm");if(!f)return;v=/^#[0-9a-f]{6}$/i.test(v||"")?v.toLowerCase():"";f.elements.color.value=v;let hit=false;document.querySelectorAll("#ptColors .pt-sw[data-color]").forEach(b=>{const on=(b.dataset.color||"")===v;if(on)hit=true;b.setAttribute("aria-pressed",on?"true":"false")});const cu=document.getElementById("ptColorCustom"),cl=document.querySelector("#ptColors .pt-sw-custom");if(cu&&v)cu.value=v;if(cl){const custom=!!v&&!hit;cl.classList.toggle("on",custom);cl.style.setProperty("--c",custom?v:"transparent")}const h=document.getElementById("ptColorHint");if(h)h.textContent=v?"This point will show in this color on the map.":"Auto uses the normal color of the marker type."}
+function safetyColorBind(m){m.querySelectorAll("#ptColors .pt-sw[data-color]").forEach(b=>b.onclick=()=>safetyColorSet(b.dataset.color||""));const cu=m.querySelector("#ptColorCustom");if(cu){cu.oninput=()=>safetyColorSet(cu.value);cu.onchange=()=>safetyColorSet(cu.value)}}
+function safetyMediaMsg(t){const m=document.getElementById("safetyMediaMsg");if(m){m.textContent=t||"";m.hidden=!t}}
+function safetyMediaRender(existingUrl){
+ const empty=document.getElementById("ptPhotoEmpty"),prev=document.getElementById("ptPhotoPrev"),img=document.getElementById("ptPhotoImg"),pick=document.getElementById("ptPhotoPick"),rm=document.getElementById("ptPhotoRemove");if(!empty)return;
+ const src=safetyMedia.preview||(safetyMedia.removed?"":safetySafeImageUrl(existingUrl));
+ if(src){img.src=src;prev.hidden=false;empty.hidden=true;pick.textContent="Change photo";rm.hidden=false}else{img.removeAttribute("src");prev.hidden=true;empty.hidden=false;pick.textContent="Choose photo";rm.hidden=true}
+}
+function safetyMediaReset(){if(safetyMedia.preview){try{URL.revokeObjectURL(safetyMedia.preview)}catch(_){}}safetyMedia={blob:null,preview:null,removed:false}}
+function safetyContactHint(){const sel=document.querySelector("#safetyMarkerForm [name=contact_type]"),inp=document.getElementById("ptContactUrl"),h=document.getElementById("ptContactHint");if(!sel||!inp||!h)return;const T=safetyContactTypes[sel.value];inp.placeholder=T?T.ph:"Choose an app first";h.textContent=T?T.hint:"Optional. Students tap the button to open this chat directly.";inp.disabled=!sel.value&&false}
+function safetyMediaInit(m,editData){
+ safetyMediaReset();safetyMediaMsg("");const form=m.querySelector("form");if(!form)return;
+ form.elements.contact_type.value=editData&&editData.contact_type&&safetyContactTypes[editData.contact_type]?editData.contact_type:"";
+ form.elements.contact_url.value=editData&&editData.contact_url?editData.contact_url:"";
+ const f=document.getElementById("ptPhotoInput");if(f)f.value="";
+ safetyMediaRender(editData?editData.image_url:null);safetyContactHint();safetyColorSet(editData&&editData.color?editData.color:"");
+}
+function safetyMediaBind(m){safetyColorBind(m);
+ const f=m.querySelector("#ptPhotoInput"),pick=m.querySelector("#ptPhotoPick"),rm=m.querySelector("#ptPhotoRemove"),sel=m.querySelector("[name=contact_type]"),inp=m.querySelector("#ptContactUrl");
+ pick.onclick=()=>f.click();
+ f.onchange=async()=>{const file=f.files&&f.files[0];if(!file)return;safetyMediaMsg("");pick.disabled=true;pick.textContent="Preparing…";
+  try{const blob=await safetyProcessImage(file);if(safetyMedia.preview){try{URL.revokeObjectURL(safetyMedia.preview)}catch(_){}}safetyMedia.blob=blob;safetyMedia.preview=URL.createObjectURL(blob);safetyMedia.removed=false}
+  catch(e){safetyMediaMsg(e&&e.message==="size"?"That photo is too large. Choose a photo under 30 MB.":"This photo could not be read. Try a JPG, PNG or WebP photo.")}
+  pick.disabled=false;const ed=safetyEditingId?safetyData.find(x=>x.id===safetyEditingId):null;safetyMediaRender(ed?ed.image_url:null);f.value=""};
+ rm.onclick=()=>{if(safetyMedia.preview){try{URL.revokeObjectURL(safetyMedia.preview)}catch(_){}}safetyMedia={blob:null,preview:null,removed:true};f.value="";safetyMediaMsg("");const ed=safetyEditingId?safetyData.find(x=>x.id===safetyEditingId):null;safetyMediaRender(ed?ed.image_url:null)};
+ sel.onchange=()=>{safetyMediaMsg("");safetyContactHint()};
+ const detect=()=>{if(!sel.value){const k=safetyDetectContact(inp.value);if(k){sel.value=k;safetyContactHint()}}};inp.addEventListener("input",detect);inp.addEventListener("change",detect);inp.addEventListener("paste",()=>setTimeout(detect,0));
+}
+async function safetySubmitMarker(base){
+ const client=window.SMARTKBUSupa,form=document.getElementById("safetyMarkerForm");safetyMediaMsg("");
+ const ctype=String(form.elements.contact_type.value||""),craw=String(form.elements.contact_url.value||"").trim();
+ let contact=null;if(craw||ctype){const r=safetyNormalizeContact(ctype,craw);if(r.error){safetyMediaMsg(r.error);return false}contact=r}
+ const editing=safetyEditingId?safetyData.find(x=>x.id===safetyEditingId):null;
+ let imageUrl=editing?editing.image_url:null,imagePath=editing?editing.image_path:null,uploaded=null,oldPath=null;
+ if(safetyMedia.removed){if(imagePath)oldPath=imagePath;imageUrl=null;imagePath=null}
+ if(safetyMedia.blob){
+  if(imagePath)oldPath=imagePath;
+  const path="points/pt-"+Date.now().toString(36)+"-"+Math.random().toString(36).slice(2,8)+".jpg";
+  let up;try{up=await client.storage.from(SAFETY_IMG_BUCKET).upload(path,safetyMedia.blob,{contentType:"image/jpeg",cacheControl:"31536000",upsert:false})}catch(e){up={error:e}}
+  if(up.error){console.error(up.error);const m=String(up.error.message||"");safetyMediaMsg(/bucket not found/i.test(m)?"Photo storage is not set up yet. Run supabase-point-media.sql in Supabase, then try again.":(/row-level|policy|unauthor|403/i.test(m)?"Permission denied: this account cannot upload photos.":"Could not upload the photo. Check your connection and try again."));return false}
+  uploaded=path;imagePath=path;imageUrl=client.storage.from(SAFETY_IMG_BUCKET).getPublicUrl(path).data.publicUrl}
+ const media={image_url:imageUrl||null,image_path:imagePath||null,contact_type:contact?contact.type:null,contact_url:contact?contact.url:null,color:/^#[0-9a-f]{6}$/i.test(form.elements.color.value||"")?form.elements.color.value.toLowerCase():null};
+ const hadMedia=!!(editing&&(editing.image_url||editing.contact_url||editing.color)),hasMedia=!!(media.image_url||media.contact_url||media.color);
+ const extra=(hasMedia||hadMedia)?media:{},{type,title,details}=base;let result;
+ if(editing){result=extra===media?await client.from("safety_markers").update({type,title,details,image_url:media.image_url,image_path:media.image_path,contact_type:media.contact_type,contact_url:media.contact_url,color:media.color}).eq("id",editing.id):await client.from("safety_markers").update({type,title,details}).eq("id",editing.id)}
+ else{const pt=safetyPendingPoint;if(!pt){if(uploaded)try{await client.storage.from(SAFETY_IMG_BUCKET).remove([uploaded])}catch(_){}return false}const {data:{session}}=await client.auth.getSession();result=await client.from("safety_markers").insert({id:"sm-"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),type,title,details,x:pt.x,y:pt.y,z:pt.z,building_id:pt.building_id,floor:pt.floor,created_by:session&&session.user?session.user.id:null,...extra})}
+ if(result.error){console.error(result.error);if(uploaded)try{await client.storage.from(SAFETY_IMG_BUCKET).remove([uploaded])}catch(_){}
+  const c=result.error.code,msg=String(result.error.message||"");
+  const text=c==="42501"?"Permission denied: this account is not an authorized admin.":((c==="42703"||c==="PGRST204"||/column/i.test(msg))?"Photo, chat or color fields are not set up yet. Run supabase-point-media.sql and supabase-point-color.sql in Supabase, then try again.":"Could not save marker. Check Supabase migration and permissions.");
+  safetyMediaMsg(text);if(safetyStatus)safetyStatus.textContent=text;return false}
+ if(oldPath){try{await client.storage.from(SAFETY_IMG_BUCKET).remove([oldPath])}catch(_){}}
+ return true}
+function safetyMediaHtml(data){
+ const img=safetySafeImageUrl(data.image_url);let chat="";
+ if(data.contact_url&&data.contact_type){const r=safetyNormalizeContact(data.contact_type,data.contact_url);if(r&&r.url){const T=safetyContactTypes[r.type];chat='<a class="pt-chat pt-chat-'+r.type+'" href="'+safetyEsc(r.url)+'" target="_blank" rel="noopener noreferrer" aria-label="Chat on '+T.label+' (opens the app)">'+T.icon+'<span>Chat on '+T.label+'</span><i class="pt-chat-go" aria-hidden="true">›</i></a>'}}
+ const photo=img?'<button type="button" class="pt-photo" aria-label="View photo larger"><img src="'+safetyEsc(img)+'" alt="Photo of '+safetyEsc(data.title)+'" decoding="async"><span class="pt-zoom" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></span></button>':"";
+ return {photo,chat,has:!!(photo||chat)}}
+function safetyLightbox(src,alt){let l=document.getElementById("ptLightbox");if(!l){l=document.createElement("div");l.id="ptLightbox";l.setAttribute("role","dialog");l.setAttribute("aria-modal","true");l.setAttribute("aria-label","Photo");l.innerHTML='<button type="button" class="pt-lb-x" aria-label="Close photo">×</button><img alt="">';document.body.appendChild(l);l.addEventListener("click",()=>l.classList.remove("open"))}const i=l.querySelector("img");i.src=src;i.alt=alt||"";l.classList.add("open")}
+window.addEventListener("keydown",e=>{if(e.key!=="Escape")return;const l=document.getElementById("ptLightbox");if(l&&l.classList.contains("open")){l.classList.remove("open");e.stopImmediatePropagation();e.preventDefault()}},true);
+function safetyBindMedia(p,data){
+ const ph=p.querySelector(".pt-photo");if(ph){const im=ph.querySelector("img");im.onerror=()=>{ph.remove();if(!p.querySelector(".pt-chat"))p.classList.remove("pt-media")};ph.onclick=()=>safetyLightbox(im.currentSrc||im.src,im.alt)}
+ p.scrollTop=0}
+
+function safetyModal(){let m=document.getElementById("safetyMapModal");if(m)return m;m=document.createElement("div");m.id="safetyMapModal";m.innerHTML='<div class="safety-dialog"><button class="safety-close" type="button" id="safetyCancel" aria-label="Close">×</button><div class="safety-kicker">SMART KBU · MAP ANNOTATION</div><h3 id="safetyFormHeading">Add safety marker</h3><p class="safety-help" id="safetyFormContext">This marker will be shared live with students on other devices.</p><form id="safetyMarkerForm"><label>Marker type<select name="type"><option value="safe">✓ Safe place</option><option value="danger">! Danger area</option><option value="assembly">A Assembly point</option><option value="info">i Information</option></select></label><div class="pt-colorbox"><div class="pt-title">Point color <span>optional</span></div><div class="pt-swatches" id="ptColors" role="group" aria-label="Point color"><button type="button" class="pt-sw pt-sw-auto" data-color="" aria-label="Automatic color for this marker type" aria-pressed="true">Auto</button><button type="button" class="pt-sw" data-color="#22a559" style="--c:#22a559" aria-label="Green" aria-pressed="false"></button><button type="button" class="pt-sw" data-color="#8b5a2b" style="--c:#8b5a2b" aria-label="Brown" aria-pressed="false"></button><button type="button" class="pt-sw" data-color="#e53935" style="--c:#e53935" aria-label="Red" aria-pressed="false"></button><button type="button" class="pt-sw" data-color="#1e88e5" style="--c:#1e88e5" aria-label="Blue" aria-pressed="false"></button><button type="button" class="pt-sw" data-color="#fb8c00" style="--c:#fb8c00" aria-label="Orange" aria-pressed="false"></button><button type="button" class="pt-sw" data-color="#fdd835" style="--c:#fdd835" aria-label="Yellow" aria-pressed="false"></button><button type="button" class="pt-sw" data-color="#8e44ad" style="--c:#8e44ad" aria-label="Purple" aria-pressed="false"></button><button type="button" class="pt-sw" data-color="#ec407a" style="--c:#ec407a" aria-label="Pink" aria-pressed="false"></button><button type="button" class="pt-sw" data-color="#00acc1" style="--c:#00acc1" aria-label="Teal" aria-pressed="false"></button><button type="button" class="pt-sw" data-color="#37474f" style="--c:#37474f" aria-label="Dark grey" aria-pressed="false"></button><label class="pt-sw pt-sw-custom" aria-label="Custom color"><input type="color" id="ptColorCustom" value="#22a559"><span>+</span></label></div><input type="hidden" name="color" value=""><p class="safety-help" id="ptColorHint">Auto uses the normal color of the marker type.</p></div><label>Place name<input name="title" maxlength="70" required placeholder="e.g. Main Building, Room 201"></label><label>Information for students<textarea name="details" rows="3" maxlength="400" required placeholder="Add verified information and instructions..."></textarea></label><div class="pt-box"><div class="pt-title">Photo <span>optional</span></div><div class="pt-empty" id="ptPhotoEmpty"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 7h3l1.6-2h6.8L17 7h3v12H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/></svg><span>No photo yet. Add the shop or place photo.</span></div><div class="pt-prev" id="ptPhotoPrev" hidden><img id="ptPhotoImg" alt="Selected photo preview"></div><input type="file" id="ptPhotoInput" accept="image/*" hidden><div class="pt-row"><button type="button" class="safety-secondary" id="ptPhotoPick">Choose photo</button><button type="button" class="safety-secondary" id="ptPhotoRemove" hidden>Remove</button></div></div><div class="pt-box"><div class="pt-title">Chat link <span>optional</span></div><label>Chat app<select name="contact_type"><option value="">No chat link</option><option value="line">LINE</option><option value="messenger">Messenger</option><option value="telegram">Telegram</option></select></label><label>Link or ID<input name="contact_url" id="ptContactUrl" maxlength="300" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Choose an app first"></label><p class="safety-help" id="ptContactHint"></p></div><p class="pt-msg" id="safetyMediaMsg" role="alert" hidden></p><div class="safety-form-actions"><button type="button" class="safety-secondary" id="safetyCancel2">Cancel</button><button type="submit" class="safety-primary">Save marker</button></div></form></div>';document.body.appendChild(m);
+ const close=()=>{m.classList.remove("open");safetyPendingPoint=null;safetyEditingId=null;safetyMediaReset()};safetyMediaBind(m);m.querySelectorAll("#safetyCancel,#safetyCancel2").forEach(b=>b.onclick=close);m.addEventListener("click",e=>{if(e.target===m)close()});m.querySelector("form").onsubmit=async e=>{e.preventDefault();if(!safetyAdmin()||(!safetyPendingPoint&&!safetyEditingId))return;const form=e.currentTarget,submit=form.querySelector('[type="submit"]'),fd=new FormData(form),type=String(fd.get("type")),title=String(fd.get("title")||"").trim(),details=String(fd.get("details")||"").trim();if(!safetyTypes[type]||!title||!details)return;submit.disabled=true;submit.textContent="Saving…";let ok=false;try{ok=await safetySubmitMarker({type,title,details})}catch(err){console.error(err);safetyMediaMsg("Could not save marker. Check your connection and try again.")}submit.disabled=false;submit.textContent="Save marker";if(!ok)return;close();await safetyFetch();if(safetyStatus)safetyStatus.textContent="Marker saved and shared with students."};return m}
+function safetyOpenForm(editData){safetyCloseCompetingPanels("modal");const m=safetyModal(),form=m.querySelector("form");safetyEditingId=editData?editData.id:null;if(editData){safetyPendingPoint=null;form.elements.type.value=editData.type;form.elements.title.value=editData.title;form.elements.details.value=editData.details;m.querySelector("#safetyFormHeading").textContent="Edit safety marker";m.querySelector("#safetyFormContext").textContent=editData.building_id?(safetyBuildingName(editData.building_id)+" · "+safetyFloorName(editData.floor)+" · saved 3D position will be preserved") :"Outdoor / Campus · saved 3D position will be preserved"}else{form.reset();m.querySelector("#safetyFormHeading").textContent="Add safety marker";m.querySelector("#safetyFormContext").textContent=safetyPendingPoint&&safetyPendingPoint.building_id?safetyBuildingName(safetyPendingPoint.building_id)+" · "+safetyFloorName(safetyPendingPoint.floor)+" · 3D position confirmed on the selected building":"Outdoor / Campus · 3D ground position"}safetyMediaInit(m,editData||null);m.classList.add("open");form.elements.title.focus()}
 function safetyCloseInfo(){const p=document.getElementById("safetyInfoPanel");if(p){p.classList.remove("open");p.style.display="none"}}
 function safetyCloseCompetingPanels(keep){if(keep!=="info")safetyCloseInfo();if(keep!=="toolbar"){if(safetyToolbar){safetyToolbar.classList.remove("expanded");const t=document.getElementById("safetyToggleBtn");if(t)t.setAttribute("aria-expanded","false")}safetyPlacement=false;const a=document.getElementById("safetyAddBtn");if(a)a.classList.remove("active")}if(keep!=="card"){const c=document.getElementById("card");if(c)c.style.display="none"}if(keep!=="actions"){const a=document.getElementById("act");if(a)a.classList.remove("open")}}
-function safetyShowInfo(data){safetyCloseCompetingPanels("info");let p=document.getElementById("safetyInfoPanel");if(!p){p=document.createElement("div");p.id="safetyInfoPanel";document.body.appendChild(p)}const t=safetyTypes[data.type],place=data.building_id?(safetyBuildingName(data.building_id)+" · "+safetyFloorName(data.floor)):"Outdoor / Campus";p.innerHTML='<button type="button" class="safety-close" id="safetyInfoClose" aria-label="Close">×</button><div class="safety-kicker">CAMPUS SAFETY MAP</div><div class="safety-info-type" style="color:'+t.color+'">'+t.icon+' '+t.label+'</div><h3>'+safetyEsc(data.title)+'</h3><p>'+safetyEsc(data.details)+'</p><small>'+safetyEsc(place)+' · Marker information · Verify urgent instructions with authorized KBU staff.</small>'+(safetyAdmin()?'<button type="button" class="safety-secondary" id="safetyEdit">Edit marker</button><button type="button" class="safety-delete" id="safetyDelete">Remove marker</button>':'');p.style.display="block";p.classList.add("open");p.querySelector("#safetyInfoClose").onclick=e=>{e.preventDefault();e.stopPropagation();safetyCloseInfo()};const edit=p.querySelector("#safetyEdit");if(edit)edit.onclick=()=>safetyOpenForm(data);const del=p.querySelector("#safetyDelete");if(del)del.onclick=async()=>{if(!safetyAdmin())return;const {error}=await window.SMARTKBUSupa.from("safety_markers").delete().eq("id",data.id);if(error){console.error(error);safetyStatus.textContent="Could not remove marker. Check admin permissions.";return}safetyCloseInfo();await safetyFetch()}}
+function safetyShowInfo(data){safetyCloseCompetingPanels("info");let p=document.getElementById("safetyInfoPanel");if(!p){p=document.createElement("div");p.id="safetyInfoPanel";document.body.appendChild(p)}const media=safetyMediaHtml(data),t=safetyTypes[data.type],place=data.building_id?(safetyBuildingName(data.building_id)+" · "+safetyFloorName(data.floor)):"Outdoor / Campus";p.innerHTML='<button type="button" class="safety-close" id="safetyInfoClose" aria-label="Close">×</button><div class="safety-kicker">CAMPUS SAFETY MAP</div><div class="safety-info-type" style="color:'+t.color+'">'+t.icon+' '+t.label+'</div><h3>'+safetyEsc(data.title)+'</h3>'+media.photo+'<p>'+safetyEsc(data.details)+'</p>'+media.chat+'<small>'+safetyEsc(place)+' · Marker information · Verify urgent instructions with authorized KBU staff.</small>'+(safetyAdmin()?'<button type="button" class="safety-secondary" id="safetyEdit">Edit marker</button><button type="button" class="safety-delete" id="safetyDelete">Remove marker</button>':'');p.style.display="block";p.classList.add("open");p.classList.toggle("pt-media",media.has);safetyBindMedia(p,data);p.querySelector("#safetyInfoClose").onclick=e=>{e.preventDefault();e.stopPropagation();safetyCloseInfo()};const edit=p.querySelector("#safetyEdit");if(edit)edit.onclick=()=>safetyOpenForm(data);const del=p.querySelector("#safetyDelete");if(del)del.onclick=async()=>{if(!safetyAdmin())return;const {error}=await window.SMARTKBUSupa.from("safety_markers").delete().eq("id",data.id);if(error){console.error(error);safetyStatus.textContent="Could not remove marker. Check admin permissions.";return}if(data.image_path){try{await window.SMARTKBUSupa.storage.from(SAFETY_IMG_BUCKET).remove([data.image_path])}catch(_){}}safetyCloseInfo();await safetyFetch()}}
 function safetySetPointer(e){const b=$("#c").getBoundingClientRect();mp.set((e.clientX-b.left)/b.width*2-1,-(e.clientY-b.top)/b.height*2+1);safetyRay.setFromCamera(mp,cam)}
 function safetyBuildingPoint(e){
  const id=safetySelectedBuilding;
@@ -1818,6 +1922,70 @@ html body .sk-panel{border:1px solid var(--ln)}
 .sk-search-wrap>span .sk-i{width:20px;height:20px;display:block}
 html body .sk-search-wrap input,html body #skContent .sk-search-wrap input{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none!important;outline:0}
 @media(min-width:761px){.sk-tabs button .sk-i{width:17px;height:17px}}
+</style>
+<style id="smartkbu-point-media">
+/* v31 · Point photo + chat link. Scoped to new elements and to .pt-media panels only; text-only points look exactly as before. */
+.pt-box [hidden],.pt-msg[hidden],#ptLightbox:not(.open){display:none!important}
+.pt-box{margin:12px 0;padding:12px;border:1px solid var(--ln,#363636);border-radius:12px;background:rgba(255,255,255,.03)}
+.pt-title{display:flex;align-items:baseline;gap:8px;font:700 12px var(--font);color:var(--ink,#f2f2f2)}
+.pt-title span{font-weight:600;font-size:10px;color:var(--mut,#a8a8a8)}
+.pt-empty{display:flex;align-items:center;gap:10px;margin:10px 0;padding:12px;border:1px dashed var(--ln2,#4a4a4a);border-radius:10px;color:var(--mut,#a8a8a8);font-size:12px;line-height:1.4}
+.pt-empty svg{flex:none}
+.pt-prev{margin:10px 0;border-radius:10px;overflow:hidden;background:var(--g2,#262626);border:1px solid var(--ln,#363636)}
+.pt-prev img{display:block;width:100%;aspect-ratio:16/10;max-height:190px;object-fit:cover}
+.pt-row{display:flex;gap:8px}
+.pt-row button{flex:1;min-height:42px}
+.pt-box label{margin:10px 0 0}
+.pt-box .safety-help{margin:8px 0 0}
+.pt-msg{margin:4px 0 0;padding:10px 12px;border-radius:10px;background:rgba(240,113,106,.12);color:#f3a29d;font-size:12px;line-height:1.45}
+#safetyMapModal .pt-box input,#safetyMapModal .pt-box select{font-size:16px}
+/* Info panel: only when the point has a photo or chat link */
+html body #safetyInfoPanel.pt-media{width:min(320px,calc(100vw - 28px))!important;max-height:min(560px,calc(100dvh - 230px))!important;padding:14px 15px 15px;-webkit-overflow-scrolling:touch}
+.pt-photo{position:relative;display:block;width:100%;margin:8px 0 4px;padding:0;border:1px solid var(--ln,#363636);border-radius:12px;overflow:hidden;background:var(--g2,#262626);cursor:zoom-in;-webkit-tap-highlight-color:transparent}
+.pt-photo img{display:block;width:100%;aspect-ratio:16/10;max-height:240px;object-fit:cover}
+.pt-zoom{position:absolute;right:8px;bottom:8px;width:26px;height:26px;display:grid;place-items:center;border-radius:8px;background:rgba(0,0,0,.55);color:#fff}
+.pt-chat{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;box-sizing:border-box;min-height:50px;margin:10px 0 4px;padding:0 16px;border-radius:13px;color:#fff!important;text-decoration:none!important;font:700 15px var(--font);-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:transform .12s,filter .12s}
+.pt-chat svg{flex:none}
+.pt-chat-go{font-style:normal;font-size:22px;line-height:1;opacity:.85;margin-left:2px}
+.pt-chat:active{transform:scale(.98);filter:brightness(.92)}
+@media(hover:hover){.pt-chat:hover{filter:brightness(1.07)}}
+.pt-chat:focus-visible,.pt-photo:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.pt-chat-line{background:#06c755}
+.pt-chat-messenger{background:linear-gradient(135deg,#0a7cff,#a334fa)}
+.pt-chat-telegram{background:#229ed9}
+/* Photo viewer */
+#ptLightbox{position:fixed;inset:0;z-index:22000;display:flex;align-items:center;justify-content:center;padding:calc(16px + env(safe-area-inset-top,0px)) 12px calc(16px + env(safe-area-inset-bottom,0px));background:rgba(0,0,0,.92);cursor:zoom-out;-webkit-tap-highlight-color:transparent}
+#ptLightbox img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
+.pt-lb-x{position:absolute;top:calc(10px + env(safe-area-inset-top,0px));right:12px;width:44px;height:44px;border:0;border-radius:50%;background:rgba(255,255,255,.16);color:#fff;font-size:26px;line-height:1;display:grid;place-items:center;cursor:pointer;touch-action:manipulation}
+/* Phones (iOS + Android): same floating-card position as before, full width, safe-area aware */
+@media(max-width:640px){
+ html body #safetyInfoPanel.pt-media{left:10px!important;right:10px!important;width:auto!important;max-width:none!important;max-height:calc(100dvh - 130px - env(safe-area-inset-bottom,0px) - env(safe-area-inset-top,0px) - 70px)!important;border-radius:18px;padding:14px 14px 15px}
+ .pt-photo img{max-height:32dvh}
+ .pt-chat{min-height:52px;font-size:16px}
+ .pt-prev img{max-height:28dvh}
+}
+@media(max-height:500px) and (max-width:950px){
+ html body #safetyInfoPanel.pt-media{max-height:calc(100dvh - 120px - 52px)!important}
+ .pt-photo img{max-height:34dvh}
+}
+@media(prefers-reduced-motion:reduce){.pt-chat{transition:none}}
+</style>
+
+<style id="smartkbu-point-color">
+/* v32 · Point color picker (new elements only) */
+.pt-colorbox{margin:12px 0}
+.pt-swatches{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 2px}
+.pt-sw{position:relative;box-sizing:border-box;width:40px;height:40px;min-width:40px;padding:0;border-radius:50%;border:2px solid transparent;background:var(--c,#555);cursor:pointer;display:grid;place-items:center;touch-action:manipulation;-webkit-tap-highlight-color:transparent;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25)}
+.pt-sw[aria-pressed="true"]{border-color:#fff;box-shadow:0 0 0 2px var(--pri,#e3884c)}
+.pt-sw[aria-pressed="true"]::after{content:"✓";color:#fff;font:700 17px var(--font);text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.pt-sw-auto{width:auto;min-width:56px;padding:0 14px;border-radius:20px;background:var(--g2,#262626);color:var(--ink,#f2f2f2);font:700 13px var(--font);border-color:var(--ln2,#4a4a4a)}
+.pt-sw-auto[aria-pressed="true"]::after{content:none}
+.pt-sw-auto[aria-pressed="true"]{border-color:#fff}
+.safety-dialog .pt-swatches .pt-sw-custom{margin:0!important;width:40px;height:40px;gap:0;padding:0;display:grid}
+.pt-sw-custom{margin:0;background:conic-gradient(#e53935,#fb8c00,#fdd835,#22a559,#1e88e5,#8e44ad,#e53935);overflow:hidden}
+.pt-sw-custom.on{background:var(--c);border-color:#fff;box-shadow:0 0 0 2px var(--pri,#e3884c)}
+.pt-sw-custom span{position:relative;color:#fff;font:700 20px var(--font);text-shadow:0 1px 3px rgba(0,0,0,.8);pointer-events:none}
+.pt-sw-custom input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}
 </style>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="student/earthquake-monitor.js"></script>
